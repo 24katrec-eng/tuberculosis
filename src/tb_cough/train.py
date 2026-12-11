@@ -111,6 +111,7 @@ def main():
         if device.type=="cuda": print(f"  GPU allocated: {torch.cuda.memory_allocated()/1024**3:.2f} GiB")
         if stale>=args.patience: print("Early stopping."); break
     (out/"training_history.json").write_text(json.dumps(history,indent=2),encoding="utf-8")
+    Path("outputs/reports").mkdir(parents=True,exist_ok=True)
     import matplotlib.pyplot as plt
     hist=pd.DataFrame(history)
     for metric, title in (("loss","Loss"),("accuracy","Accuracy")):
@@ -134,3 +135,4 @@ def main():
     Path("models/final/preprocessing_config.json").write_text(json.dumps(cfg,indent=2),encoding="utf-8")
 
 if __name__=="__main__": main()
+
