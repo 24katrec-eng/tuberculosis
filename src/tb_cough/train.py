@@ -15,10 +15,14 @@ from .models import build_model
 from .metrics import save_metrics
 
 
-def split_frame(df, seed):
-    if "split" in df and set(df["split"].dropna().astype(str).str.lower()) >= {"train", "val", "test"}:
+def split_frame(df, seed, official=False):
+    if official:
+        if "split" not in df: raise ValueError("--official-splits needs a split column.")
         vals = df["split"].astype(str).str.lower()
-        return df[vals == "train"], df[vals == "val"], df[vals == "test"]
+        if not {"train", "val"}.issubset(set(vals)):
+            raise ValueError("Official split column must include train and val; test is optional when officially supplied.")
+        test = df[vals == "test"]
+        return df[vals == "train"], df[vals == "val"], (test if len(test) else None)
     if "subject_id" in df and df.subject_id.notna().all():
         groups = df.subject_id.astype(str)
         a, b = next(GroupShuffleSplit(n_splits=1, test_size=0.30, random_state=seed).split(df, groups=groups))
@@ -49,16 +53,17 @@ def main():
     df=read_manifest(args.manifest)
     labels=sorted(df.label.unique().tolist()); label_map={label:i for i,label in enumerate(labels)}
     if len(labels)<2: raise ValueError("Need at least two real classes in the manifest.")
-    train, val, test=split_frame(df,args.seed)
+    train, val, test=split_frame(df,args.seed,args.official_splits)
     if args.official_splits:
-        if "split" not in df or not {"train", "val", "test"}.issubset(set(df["split"].dropna().astype(str).str.lower())):
-            raise ValueError("--official-splits needs a split column containing train, val, and test.")
+        if "split" not in df or not {"train", "val"}.issubset(set(df["split"].dropna().astype(str).str.lower())):
+            raise ValueError("--official-splits needs a split column containing train and val; test is optional.")
     print(f"Rows: train={len(train)}, val={len(val)}, test={len(test)}; labels={label_map}")
     cfg=dict(sample_rate=args.sample_rate,duration_seconds=args.duration,n_fft=1024,hop_length=256,n_mels=128)
     def loader(frame, shuffle):
         ds=CoughDataset(frame, label_map, cfg)
         return DataLoader(ds,batch_size=args.batch_size,shuffle=shuffle,num_workers=args.num_workers,pin_memory=device.type=="cuda")
-    loaders={k:loader(v,k=="train") for k,v in [("train",train),("val",val),("test",test)]}
+    loaders={k:loader(v,k=="train") for k,v in [("train",train),("val",val)]}
+    if test is not None: loaders["test"]=loader(test,False)
     model=build_model(args.model,len(labels)).to(device)
     optimizer=torch.optim.Adam(model.parameters(),lr=args.lr,weight_decay=1e-4)
     scheduler=torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer,mode="min",patience=2,factor=0.5)
@@ -112,13 +117,17 @@ def main():
         plt.figure(); plt.plot(hist.epoch,hist[f"train_{metric}"],label="train"); plt.plot(hist.epoch,hist[f"val_{metric}"],label="validation")
         plt.xlabel("Epoch"); plt.ylabel(title); plt.legend(); plt.tight_layout(); plt.savefig(f"outputs/reports/{metric}_curves.png",dpi=160); plt.close()
     best_state=torch.load(out/"best_model.pth",map_location=device,weights_only=False)
-    model.load_state_dict(best_state["model_state_dict"]); model.eval(); truth=[]; pred=[]; probs=[]
-    with torch.no_grad():
-        for x,y in tqdm(loaders["test"],desc="test"):
-            logits=model(x.to(device)); p=logits.softmax(1).cpu().numpy()
-            truth.extend(y.numpy()); pred.extend(p.argmax(1)); probs.extend(p)
-    result=save_metrics(np.array(truth),np.array(pred),np.array(probs),labels,"outputs/reports","test",args.positive_label)
-    print(json.dumps({k:v for k,v in result.items() if k!="classification_report"},indent=2))
+    model.load_state_dict(best_state["model_state_dict"]); model.eval()
+    if "test" in loaders:
+        truth=[]; pred=[]; probs=[]
+        with torch.no_grad():
+            for x,y in tqdm(loaders["test"],desc="test"):
+                logits=model(x.to(device)); p=logits.softmax(1).cpu().numpy()
+                truth.extend(y.numpy()); pred.extend(p.argmax(1)); probs.extend(p)
+        result=save_metrics(np.array(truth),np.array(pred),np.array(probs),labels,"outputs/reports","test",args.positive_label)
+        print(json.dumps({k:v for k,v in result.items() if k!="classification_report"},indent=2))
+    else:
+        print("No official test partition supplied; test metrics were not computed.")
     final_dir.mkdir(parents=True,exist_ok=True)
     torch.save(best_state["model_state_dict"],"models/final/model_weights.pth")
     Path("models/final/model_config.json").write_text(json.dumps({"architecture":args.model,"num_classes":len(labels),"label_mapping":label_map,"input_shape":[1,128,256]},indent=2),encoding="utf-8")

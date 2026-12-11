@@ -62,7 +62,7 @@ python -m tb_cough.train --manifest data/manifest.csv --model capsnet --epochs 4
 
 For binary experiments, add `--positive-label <exact-label-from-your-CSV>` so sensitivity, specificity, and ROC-AUC use the correct positive class. These metrics are omitted when the positive class has not been explicitly identified.
 
-Choices: `capsnet`, `cnn`, `vgg16`, `resnet50`. Lower `--batch-size` if GPU memory is limited. The trainer reports the selected device and allocated CUDA memory; it saves the best validation checkpoint, the latest resumable checkpoint, training history, and held-out test metrics. Splits are grouped by `subject_id` when present; otherwise a seeded row-level split is used. For CODA, supply its official train/val/test split column.
+Choices: `capsnet`, `cnn`, `vgg16`, `resnet50`. Lower `--batch-size` if GPU memory is limited. The trainer reports the selected device and allocated CUDA memory; it saves the best validation checkpoint, the latest resumable checkpoint, training history, and held-out test metrics when a permitted test partition is supplied. Splits are grouped by `subject_id` when present; otherwise a seeded row-level split is used. For CODA, pass `--official-splits`; train and validation are required, and an official test partition is optional. If none is supplied, no test metrics are generated.
 
 Outputs are local and gitignored:
 
