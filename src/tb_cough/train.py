@@ -39,6 +39,7 @@ def main():
     p.add_argument("--out", default="models/checkpoints"); p.add_argument("--official-splits", action="store_true")
     p.add_argument("--resume", default=None, help="Checkpoint file created by this project")
     p.add_argument("--overwrite", action="store_true", help="Allow replacing existing checkpoint/final outputs")
+    p.add_argument("--positive-label", default=None, help="Actual positive class label for sensitivity/specificity/ROC-AUC")
     p.add_argument("--sample-rate", type=int, default=16000); p.add_argument("--duration", type=float, default=4.0)
     args=p.parse_args()
     random.seed(args.seed); np.random.seed(args.seed); torch.manual_seed(args.seed)
@@ -82,10 +83,14 @@ def main():
             for x,y in tqdm(loaders[phase],desc=f"{phase} {epoch}/{args.epochs}",leave=False):
                 x,y=x.to(device,non_blocking=True),y.to(device,non_blocking=True)
                 optimizer.zero_grad(set_to_none=True)
-                with torch.set_grad_enabled(phase=="train"):
-                    logits=model(x); loss=criterion(logits,y)
-                    correct += int((logits.argmax(1)==y).sum().item())
-                    if phase=="train": loss.backward(); optimizer.step()
+                try:
+                    with torch.set_grad_enabled(phase=="train"):
+                        logits=model(x); loss=criterion(logits,y)
+                        correct += int((logits.argmax(1)==y).sum().item())
+                        if phase=="train": loss.backward(); optimizer.step()
+                except torch.cuda.OutOfMemoryError:
+                    if device.type == "cuda": torch.cuda.empty_cache()
+                    raise RuntimeError("CUDA ran out of memory. Stop this run and retry with a smaller --batch-size.")
                 running += float(loss.item())*len(y); count += len(y)
             row[phase+"_loss"]=running/max(count,1)
             row[phase+"_accuracy"]=correct/max(count,1)
@@ -112,7 +117,7 @@ def main():
         for x,y in tqdm(loaders["test"],desc="test"):
             logits=model(x.to(device)); p=logits.softmax(1).cpu().numpy()
             truth.extend(y.numpy()); pred.extend(p.argmax(1)); probs.extend(p)
-    result=save_metrics(np.array(truth),np.array(pred),np.array(probs),labels,"outputs/reports","test")
+    result=save_metrics(np.array(truth),np.array(pred),np.array(probs),labels,"outputs/reports","test",args.positive_label)
     print(json.dumps({k:v for k,v in result.items() if k!="classification_report"},indent=2))
     final_dir.mkdir(parents=True,exist_ok=True)
     torch.save(best_state["model_state_dict"],"models/final/model_weights.pth")

@@ -60,6 +60,8 @@ $env:PYTHONPATH = "$PWD\src"
 python -m tb_cough.train --manifest data/manifest.csv --model capsnet --epochs 40 --batch-size 16
 ```
 
+For binary experiments, add `--positive-label <exact-label-from-your-CSV>` so sensitivity, specificity, and ROC-AUC use the correct positive class. These metrics are omitted when the positive class has not been explicitly identified.
+
 Choices: `capsnet`, `cnn`, `vgg16`, `resnet50`. Lower `--batch-size` if GPU memory is limited. The trainer reports the selected device and allocated CUDA memory; it saves the best validation checkpoint, the latest resumable checkpoint, training history, and held-out test metrics. Splits are grouped by `subject_id` when present; otherwise a seeded row-level split is used. For CODA, supply its official train/val/test split column.
 
 Outputs are local and gitignored:
@@ -93,10 +95,10 @@ Output probabilities use the label names in the training manifest. A COUGHVID-tr
 ## Included modules
 
 - `src/tb_cough/audio.py`: decoding, resampling, conservative trim/pad, optional Wiener filter, log-mel spectrogram.
+- `src/tb_cough/features.py`: optional HOG, train-fitted StandardScaler, and PCA (up to 20 components).
 - `src/tb_cough/models.py`: compact CNN, VGG16, ResNet50, and dynamic-routing CapsNet classifier.
 - `src/tb_cough/train.py`: CUDA/CPU selection, dataloaders, early stopping, scheduler, checkpoints, test metrics.
 - `src/tb_cough/inspect_coughvid.py`: metadata and audio inventory report.
 - `src/tb_cough/inference.py`: standalone file prediction using the saved model and preprocessing config.
 
 This is research software, not a diagnosis tool. No training/evaluation numbers are included until produced from authorized data by an actual run.
-
